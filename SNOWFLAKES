@@ -1,0 +1,126 @@
+
+USE DATABASE RETAILDATABASE;
+USE SCHEMA GOLD;
+//Daily Gross Sales Revenue
+CREATE OR REPLACE VIEW VW_DAILY_REVENUE AS
+SELECT
+    date,
+    SUM(total_amount) AS daily_revenue
+FROM GOLD.FACT_SALES
+WHERE is_return = FALSE
+GROUP BY date
+ORDER BY date;
+
+//CUSTOMER LIFETIME VALUE (CLV)
+
+CREATE OR REPLACE VIEW VW_CUSTOMER_CLV AS
+SELECT
+    customer_id,
+    SUM(total_amount) AS customer_lifetime_value
+FROM GOLD.FACT_SALES
+WHERE is_return = FALSE
+GROUP BY customer_id
+ORDER BY customer_lifetime_value DESC;
+
+//VIEW: INVENTORY STOCK HEALTH RATIO
+CREATE OR REPLACE VIEW VW_INVENTORY_HEALTH AS
+SELECT
+    (COUNT(CASE 
+        WHEN available_qty > reorder_level THEN 1 
+    END) * 100.0) / COUNT(*) AS stock_health_ratio_percentage
+FROM GOLD.FACT_INVENTORY;
+
+//HIGH DISCOUNT ANOMALY RATE
+CREATE OR REPLACE VIEW VW_DISCOUNT_ANOMALY AS
+SELECT
+    (COUNT(CASE 
+        WHEN discount_amount > 0.4 * total_amount THEN 1 
+    END) * 100.0) / COUNT(*) AS anomaly_rate_percentage
+FROM GOLD.FACT_SALES;
+//CHANNEL-WISE AOV
+CREATE OR REPLACE VIEW VW_CHANNEL_AOV AS
+SELECT
+    CASE 
+        WHEN LOWER(d.channel) = 'online' THEN 'Online'
+        ELSE 'Store'
+    END AS channel,
+    AVG(f.total_amount) AS avg_order_value
+FROM GOLD.FACT_SALES f
+JOIN GOLD.DIM_STORE d
+    ON f.store_id = d.store_id
+WHERE f.is_return = FALSE
+GROUP BY channel;
+
+
+
+USE DATABASE RETAILDATABASE;
+USE SCHEMA GOLD;
+
+CREATE OR REPLACE TABLE GOLD.DIM_CUSTOMERS AS
+SELECT
+    customer_id,
+    customer_name,
+    gender,
+    age,
+    city,
+    state,
+    loyalty_tier,
+    signup_date,
+    status
+FROM SILVER.CUSTOMERS_CLEAN;
+
+
+CREATE OR REPLACE TABLE GOLD.DIM_PRODUCTS AS
+SELECT
+    product_id,
+    product_name,
+    category,
+    sub_category,
+    brand,
+    selling_price,
+    status
+FROM SILVER.PRODUCTS_CLEAN;
+
+CREATE OR REPLACE TABLE GOLD.DIM_STORE AS
+SELECT DISTINCT
+    store_id,
+    channel
+FROM SILVER.SALES_CLEAN;
+
+CREATE OR REPLACE TABLE GOLD.DIM_DATE AS
+SELECT DISTINCT
+    DATE(txn_timestamp) AS date,
+    YEAR(txn_timestamp) AS year,
+    MONTH(txn_timestamp) AS month,
+    DAY(txn_timestamp) AS day
+FROM SILVER.SALES_CLEAN;
+
+CREATE OR REPLACE TABLE GOLD.FACT_SALES AS
+SELECT
+    s.txn_id,
+    s.customer_id,
+    s.product_id,
+    s.store_id,
+    DATE(s.txn_timestamp) AS date,
+    s.quantity,
+    s.unit_price,
+    s.discount_amount,
+    s.total_amount,
+    s.is_return,
+    s.is_flagged
+FROM SILVER.SALES_CLEAN s
+JOIN SILVER.CUSTOMERS_CLEAN c
+    ON s.customer_id = c.customer_id
+JOIN SILVER.PRODUCTS_CLEAN p
+    ON s.product_id = p.product_id;
+
+CREATE OR REPLACE TABLE GOLD.FACT_INVENTORY AS
+SELECT
+    store_id,
+    product_id,
+    available_qty,
+    reorder_level,
+    last_restock_date
+FROM SILVER.INVENTORY_CLEAN;
+
+
